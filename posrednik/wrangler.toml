@@ -1,0 +1,10 @@
+name = "battle-assistant"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Najwyzej 30 zapytan na minute z jednego adresu. Bitwa to 3 lub 4.
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

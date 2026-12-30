@@ -3,8 +3,15 @@ main = "worker.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
-# Najwyzej 30 zapytan na minute z jednego adresu. Bitwa to 3 lub 4.
+# Lista ocen (robi ja lista.mjs) jako plik statyczny: jej pobrania nie licza sie do limitu 100 000 zapytan dziennie.
+# Nie wlaczac run_worker_first, bo wtedy kazde pobranie znowu by sie liczylo.
+[assets]
+directory = "publiczne"
+
+# Najwyzej 30 zapytan na minute z jednego adresu. Bitwa to najwyzej kilka.
 [[ratelimits]]
 name = "LIMIT"
 namespace_id = "1001"
 simple = { limit = 30, period = 60 }
+
+# Baze D1 (binding DB) dopisuje na koncu lista.mjs, bo jej numer powstaje dopiero na koncie Cloudflare.

@@ -6,4 +6,4 @@ Progi MoE i odznak biegłości World of Tanks (EU), odświeżane raz dziennie dl
 
 `thresholds.json`: `moe` to średnie uszkodzenia dla percentyli `moePercentiles`, `xp` to doświadczenie dla percentyli `xpPercentiles` (III, II, I klasa, as pancerny).
 
-`posrednik/`: mały program na Cloudflare Workers dla moda „Battle Assistant”. Przyjmuje numery kont z bitwy i oddaje same oceny WN8. Klucz Wargaming jest tylko w sekretach.
+`posrednik/`: mały program na Cloudflare Workers dla moda „Battle Assistant”. Przyjmuje numery kont z bitwy i oddaje same oceny WN8 i WNX. Oceny pamięta 14 dni we wspólnej bazie (Cloudflare D1): numer konta, WN8, WNX, liczba bitew i dzień oceny, bez nicków. Raz na dobę workflow „Posrednik ocen” odświeża starsze oceny i publikuje listę wszystkich znanych graczy jako plik statyczny `/oceny.bin`, więc mod pyta program tylko o tych, których na liście nie ma. Klucz Wargaming jest tylko w sekretach.

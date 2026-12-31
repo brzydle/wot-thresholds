@@ -41,7 +41,7 @@ jobs:
         run: node lista.mjs lista
       - name: Srednie klanow
         continue-on-error: true # wtedy zostaja klany z poprzedniego kroku
-        timeout-minutes: 12
+        timeout-minutes: 15
         env:
           WG_APP_ID: ${{ secrets.WG_APP_ID }}
         run: node klany.mjs

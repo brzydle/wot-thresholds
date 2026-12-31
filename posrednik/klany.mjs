@@ -1,6 +1,8 @@
 // Srednie klanow, takze tych, ktorych jeszcze nikt nie spotkal w bitwie. Osobny krok workflow: node klany.mjs. Gdy sie nie uda, zostaje klany.bin z lista.mjs.
 // Najpierw katalog wszystkich wiekszych klanow z ich aktywnoscia, potem od najczesciej grajacych probka aktywnych graczy i jej srednia.
 // W bazie (tabela means) jest tylko wynik klanu, bez graczy: zapisow jest tyle, ile klanow, a lista ocen i historia nie rosna. Po GONE dniach wpis znika.
+// Ocena klanu (wybor Axela, 31.12.2026): srednia graczy + ELO_PART tego, o ile lepsze jest ELO twierdz, + MAP_PART tego, o ile lepsze sa podboje na mapie globalnej.
+// ELO i podboje sa przeliczone na skale ocen wedlug miejsca wsrod klanow. Tylko podnosza ocene, wiec klan, ktory w to nie gra, nic nie traci.
 // Wynik: publiczne/klany.bin, uklad opisuje lista.mjs.
 import fs from "node:fs";
 import { ASSIST, STATS, account, info, loadTables, today, ask, wn8, wnx } from "./oceny.js";
@@ -17,6 +19,11 @@ const GONE = 60;
 const PACE = 125; // ms miedzy zapytaniami, czyli 8 na sekunde: ten sam klucz sluzy w tym czasie graczom
 const MINUTES = 9; // node klany.mjs 25: jednorazowo dluzej
 const PAGES = 700;
+const ELO_PART = 0.25;
+const MAP_PART = 0.1;
+const ENOUGH = 100; // tylu klanow z ELO trzeba, zeby przeliczac na skale ocen
+const CAPTURES = 8000; // klanow na przebieg, dla ktorych sprawdzamy podboje: kazdy to jeden zapis w bazie
+const CAPTURES_TIME = 2.5 * 60e3;
 const GROUP = 25; // klanow w porcji
 
 /** Wspolny odstep wszystkich zapytan do Wargaming. */
@@ -53,7 +60,7 @@ async function pool(all, size, end, work) {
     return Math.min(next, all.length);
 }
 
-/** [{id, tag, weight}], od klanow, ktorych gracze graja najwiecej bitew dziennie. */
+/** [{id, tag, weight, elo}], od klanow, ktorych gracze graja najwiecej bitew dziennie. elo: ocena w twierdzach albo null, gdy klan teraz w nich nie gra. */
 export async function directory(env, get, end) {
     const found = new Map(), result = [];
     let last = PAGES;
@@ -64,8 +71,11 @@ export async function directory(env, get, end) {
         for (const r of rows) if (r.members_count >= SMALL && /^[\w-]{2,5}$/.test(r.tag)) found.set(r.clan_id, r);
     });
     await pool(parts([...found.values()], 100), 8, end, async (part) => {
-        const ratings = await get(() => ask(env, "clanratings/clans", { clan_id: part.map((r) => r.clan_id) }, ["battles_count_avg_daily.value"]));
-        for (const r of part) result.push({ id: r.clan_id, tag: r.tag, weight: r.members_count * (ratings?.[r.clan_id]?.battles_count_avg_daily?.value || 0) });
+        const ratings = await get(() => ask(env, "clanratings/clans", { clan_id: part.map((r) => r.clan_id) }, ["battles_count_avg_daily.value", "fb_elo_rating.value", "fb_elo_rating.rank"]));
+        for (const r of part) {
+            const one = ratings?.[r.clan_id], elo = one?.fb_elo_rating;
+            result.push({ id: r.clan_id, tag: r.tag, weight: r.members_count * (one?.battles_count_avg_daily?.value || 0), elo: elo?.rank ? elo.value : null });
+        }
     });
     return result.sort((a, b) => b.weight - a.weight);
 }
@@ -102,8 +112,55 @@ export async function measure(env, get, clans, [exp, expWnx]) {
     });
 }
 
+const ascending = (all) => all.filter((v) => v !== null && v !== undefined).sort((a, b) => a - b);
+
+/** Ta sama pozycja w drugim zbiorze. Oba posortowane rosnaco. */
+export function translate(value, from, to) {
+    const below = from.filter((v) => v < value).length, same = from.filter((v) => v === value).length;
+    return to[Math.min(to.length - 1, Math.floor(((below + same / 2) / from.length) * to.length))];
+}
+
+/** rows: [{id, wn8, wnx, ...}], elo i captures: Map id -> liczba. Zwraca rows z ocenami klanow. */
+export function balance(rows, elo, captures) {
+    const playing = rows.filter((r) => elo.has(r.id));
+    if (playing.length < ENOUGH) return rows;
+    const elos = ascending(playing.map((r) => elo.get(r.id))), conquests = ascending(playing.map((r) => captures.get(r.id) || null));
+    const scales = { wn8: ascending(playing.map((r) => r.wn8)), wnx: ascending(playing.map((r) => r.wnx)) };
+    return rows.map((r) => {
+        const result = { ...r };
+        for (const name of ["wn8", "wnx"]) {
+            const scale = scales[name];
+            if (r[name] === null || !scale.length) continue;
+            const above = (value, from) => (value && from.length ? Math.max(0, translate(value, from, scale) - r[name]) : 0);
+            result[name] = Math.round(r[name] + ELO_PART * above(elo.get(r.id), elos) + MAP_PART * above(captures.get(r.id), conquests));
+        }
+        return result;
+    });
+}
+
+/** Podboje na mapie globalnej z calej historii klanu: Map id -> liczba. ids: od najwazniejszych. */
+export async function conquer(query, env, get, ids, end) {
+    const day = today(), known = new Map();
+    await query("CREATE TABLE IF NOT EXISTS captures (id INTEGER PRIMARY KEY, captures INTEGER NOT NULL, day INTEGER NOT NULL)");
+    await query("DELETE FROM captures WHERE day < ?1", [day - GONE]);
+    for (let last = 0, page; ; last = page.at(-1).id) {
+        page = await query("SELECT id, captures, day FROM captures WHERE id > ?1 ORDER BY id LIMIT ?2", [last, PAGE]);
+        for (const r of page) known.set(r.id, r);
+        if (page.length < PAGE) break;
+    }
+    const due = ids.filter((id) => !known.has(id) || day - known.get(id).day >= AGAIN).slice(0, CAPTURES);
+    await pool(parts(due, 100), 4, end, async (part) => {
+        const answers = await Promise.all(parts(part, 10).map((ten) => get(() => ask(env, "globalmap/claninfo", { clan_id: ten }, ["statistics.captures"])))); // wiecej niz 10 naraz Wargaming odrzuca
+        const rows = parts(part, 10).flatMap((ten, i) => (answers[i] ? ten.map((id) => [id, answers[i][id]?.statistics?.captures || 0, day]) : []));
+        if (!rows.length) return;
+        await query("INSERT OR REPLACE INTO captures (id, captures, day) SELECT value->>0, value->>1, value->>2 FROM json_each(?1)", [JSON.stringify(rows)]);
+        for (const [id, captures] of rows) known.set(id, { id, captures });
+    });
+    return new Map([...known].map(([id, r]) => [id, r.captures]));
+}
+
 /** met: numery klanow spotkanych w bitwach, one maja pierwszenstwo. */
-export async function fill(query, env, tables, met, { pace = PACE, budget = MINUTES * 60e3 } = {}) {
+export async function fill(query, env, tables, met, { pace = PACE, budget = MINUTES * 60e3, capturesTime = CAPTURES_TIME } = {}) {
     const day = today(), end = Date.now() + budget, errors = new Map(), get = patient(pacer(pace), errors);
     await query("CREATE TABLE IF NOT EXISTS means (id INTEGER PRIMARY KEY, tag TEXT NOT NULL, known INTEGER NOT NULL, wn8 INTEGER, wnx INTEGER, day INTEGER NOT NULL)");
     await query("DELETE FROM means WHERE day < ?1", [day - GONE]);
@@ -125,7 +182,16 @@ export async function fill(query, env, tables, met, { pace = PACE, budget = MINU
         for (const [id, tag, count, one, two, at] of rows) known.set(id, { id, tag, known: count, wn8: one, wnx: two, day: at });
         checked += rows.length;
     });
-    return { rows: [...known.values()].filter((r) => r.wn8 !== null || r.wnx !== null), directory: all, due: due.length, checked, errors };
+    const rows = [...known.values()].filter((r) => r.wn8 !== null || r.wnx !== null), have = new Set(rows.map((r) => r.id));
+    const elo = new Map(all.filter((c) => c.elo !== null).map((c) => [c.id, c.elo]));
+    let captures = new Map();
+    try {
+        const order = all.filter((c) => have.has(c.id)).sort((a, b) => (b.elo !== null) - (a.elo !== null) || b.weight - a.weight).map((c) => c.id);
+        captures = await conquer(query, env, get, order, Date.now() + capturesTime);
+    } catch (e) {
+        console.log("Podboje pominiete:", e.message);
+    }
+    return { rows: balance(rows, elo, captures), elo: elo.size, captures: captures.size, directory: all, due: due.length, checked, errors };
 }
 
 /** Klany z pliku, ktory zrobila lista.mjs. */
@@ -142,7 +208,7 @@ export async function main() {
     const file = packClans([...old, ...r.rows], today()); // przy tym samym tagu wygrywa ostatni
     fs.mkdirSync("publiczne", { recursive: true });
     fs.writeFileSync(path, file);
-    say(`Klany: na liscie ${(file.length - 12) / 10}, wczesniej ${old.length}. Katalog ${r.directory.length}, sprawdzonych teraz ${r.checked} z ${r.due}. Bledy: ${[...r.errors].map(([k, v]) => `${k} ${v}`).join(", ") || "brak"}.`);
+    say(`Klany: na liscie ${(file.length - 12) / 10}, wczesniej ${old.length}. Katalog ${r.directory.length}, sprawdzonych teraz ${r.checked} z ${r.due}. Z ELO ${r.elo}, podboje znane dla ${r.captures}. Bledy: ${[...r.errors].map(([k, v]) => `${k} ${v}`).join(", ") || "brak"}.`);
 }
 
 if (process.argv[1]?.endsWith("klany.mjs")) await main();

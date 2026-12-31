@@ -4,11 +4,11 @@ const TABLE = "https://static.modxvm.com/wn8-data-exp/json/wg/wn8exp.json";
 const TABLE_WNX = "https://api.tomato.gg/api/wnx/wnx-expected-values.json";
 export const DAYS = 14; // tak dlugo ocena jest swieza
 const DAY = 24 * 3600e3;
-const STATS = { dmg: "damage_dealt", frags: "frags", spotted: "spotted", defence: "dropped_capture_points", wins: "wins" };
+export const STATS = { dmg: "damage_dealt", frags: "frags", spotted: "spotted", defence: "dropped_capture_points", wins: "wins" };
 
 const tables = {}; // adres -> [tabela, czas]
 // Asysta: wykrycie, gasienice i ogluszenie, sumy z calego konta (bez bitew sprzed 8.8), tak samo jak w modzie Sesja.
-const ASSIST = ["radio_assisted_damage", "track_assisted_damage", "stun_assisted_damage"];
+export const ASSIST = ["radio_assisted_damage", "track_assisted_damage", "stun_assisted_damage"];
 
 const over = (value, floor) => Math.max(0, (value - floor) / (1 - floor));
 
@@ -85,7 +85,10 @@ export async function ask(env, method, ids, fields) {
     return answer.data || {};
 }
 
-const info = (env, ids, names) => ask(env, "account/info", { account_id: ids }, ["nickname", "last_battle_time", "statistics.all.battles", ...names.map((v) => "statistics.all." + v)]);
+export const info = (env, ids, names) => ask(env, "account/info", { account_id: ids }, ["nickname", "last_battle_time", "statistics.all.battles", ...names.map((v) => "statistics.all." + v)]);
+
+/** [tabela WN8, tabela WNX]: do historii potrzebne sa obie. */
+export const loadTables = () => Promise.all([expected(TABLE, rowWn8), expected(TABLE_WNX, rowWnx)]);
 
 export const today = () => Math.floor(Date.now() / DAY);
 

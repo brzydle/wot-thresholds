@@ -14,7 +14,7 @@ concurrency: posrednik
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 32
     defaults:
       run:
         working-directory: posrednik
@@ -39,6 +39,12 @@ jobs:
         env:
           WG_APP_ID: ${{ secrets.WG_APP_ID }}
         run: node lista.mjs lista
+      - name: Oceny recent
+        continue-on-error: true # zwykle oceny maja dzialac takze bez nich
+        timeout-minutes: 6
+        env:
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
+        run: node historia.mjs
       - name: Wgranie
         run: |
           set -o pipefail
@@ -56,7 +62,7 @@ jobs:
           for i in 1 2 3 4 5 6 7 8; do
             code=$(curl -s -o /dev/null -w '%{http_code}' "$url/ratings?v=2&ids=500000001" || true)
             list=$(curl -s "$url/oceny.bin" | head -c 4 || true)
-            if [ "$code" = 200 ] && [ "$list" = BAO1 ]; then echo "Dziala: oceny i lista sa dostepne." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            if [ "$code" = 200 ] && [ "$list" = BAO1 ]; then echo "Dziala: oceny i lista sa dostepne." | tee -a "$GITHUB_STEP_SUMMARY"; [ "$(curl -s "$url/recent.bin" | head -c 4)" = BAR1 ] && echo "Lista recent dostepna." || echo "::warning::Brak listy recent"; exit 0; fi
             sleep 10
           done
           echo "::error::Posrednik jest wgrany, ale odpowiada kodem $code, a lista zaczyna sie od '$list'"

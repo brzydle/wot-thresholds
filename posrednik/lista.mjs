@@ -14,7 +14,7 @@ const IDLE = 60; // kto tyle dni nie gral, wypada z bazy
 const NIGHT = 40000; // kont na noc: plan darmowy D1 pozwala na 100 000 zapisow dziennie
 const BUDGET = 10 * 60e3;
 const MOST = 400000; // graczy w pliku, czyli najwyzej 4,8 MB (mod przyjmuje do 8 MB)
-const PAGE = 20000;
+export const PAGE = 20000;
 const SAMPLE = 15; // tylu ocenionych graczy klanu wystarcza do sredniej
 const LEAST = 8; // z mniejszej liczby sredniej nie podajemy
 const AGAIN = 30; // po tylu dniach wolno dobrac do klanu kolejnych graczy
@@ -22,7 +22,7 @@ const EXTRA = 10000; // graczy z klanow na noc, ponad NIGHT: razem miesci sie w 
 const CLAN_BUDGET = 6 * 60e3;
 const PACE = 600; // ms na porcje w kazdym z trzech watkow, czyli najwyzej 10 zapytan na sekunde: ten sam klucz sluzy w tym czasie graczom
 
-const say = (text) => {
+export const say = (text) => {
     console.log(text);
     if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text.replace("::error::", "") + "\n\n");
 };
@@ -43,6 +43,14 @@ async function api(path, body) {
 
 const find = async () => (await api(`?name=${NAME}`)).find((d) => d.name === NAME)?.uuid;
 
+/** Baza o tej nazwie, z create zakladana, gdy jej nie ma. Pole file_size to zajete miejsce. */
+export async function database(name, create) {
+    const one = (await api(`?name=${name}`)).find((d) => d.name === name) || (create && (await api("", { name, primary_location_hint: "weur" })));
+    return api(`/${one.uuid}`);
+}
+
+export const querier = (id) => async (sql, params = []) => (await api(`/${id}/query`, { sql, params }))[0].results;
+
 export async function base() {
     let id;
     try {
@@ -62,12 +70,12 @@ export async function base() {
 
 const score = (v) => (v === null || v === undefined ? 65535 : Math.max(0, Math.min(65534, Math.round(v))));
 
-export function pack(rows, day) {
+export function pack(rows, day, magic = "BAO1") {
     rows = rows.filter((r) => r.battles > 0);
     if (rows.length > MOST) rows = rows.sort((a, b) => b.day - a.day).slice(0, MOST);
     rows.sort((a, b) => a.id - b.id);
     const out = Buffer.alloc(12 + 12 * rows.length);
-    out.write("BAO1", 0, "latin1");
+    out.write(magic, 0, "latin1");
     out.writeUInt32LE(day, 4);
     out.writeUInt32LE(rows.length, 8);
     rows.forEach((r, i) => {
@@ -119,10 +127,10 @@ export async function refresh(query, rows, env, chunk = 50) {
     return { old: old.length, done, gone, failed };
 }
 
-const parts = (all, size) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, (i + 1) * size));
+export const parts = (all, size) => Array.from({ length: Math.ceil(all.length / size) }, (_, i) => all.slice(i * size, (i + 1) * size));
 
 /** Porcje po kolei w trzech watkach, do konca czasu. Zwraca liczbe porcji, ktore sie nie udaly albo nie zdazyly. */
-async function each(all, end, work) {
+export async function each(all, end, work, name = "Klany") {
     let next = 0, failed = 0;
     const run = async () => {
         while (next < all.length) {
@@ -132,7 +140,7 @@ async function each(all, end, work) {
                 continue;
             }
             const pause = new Promise((done) => setTimeout(done, PACE));
-            await work(part).catch((e) => (failed++, console.log("Klany, porcja pominieta:", e.name === "TimeoutError" ? "timeout" : e.message)));
+            await work(part).catch((e) => (failed++, console.log(`${name}, porcja pominieta:`, e.name === "TimeoutError" ? "timeout" : e.message)));
             await pause;
         }
     };
@@ -208,7 +216,7 @@ export function packClans(all, day) {
 
 export async function list() {
     const id = await find();
-    const query = async (sql, params = []) => (await api(`/${id}/query`, { sql, params }))[0].results;
+    const query = querier(id);
     const rows = new Map();
     for (let last = 0, page; ; last = page.at(-1).id) {
         page = await query("SELECT id, wn8, wnx, battles, day FROM ratings WHERE id > ?1 ORDER BY id LIMIT ?2", [last, PAGE]);

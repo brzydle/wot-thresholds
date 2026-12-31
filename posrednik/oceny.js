@@ -76,14 +76,16 @@ async function expected(address, row) {
     }
 }
 
-async function ask(env, method, ids, fields) {
-    const query = new URLSearchParams({ application_id: env.WG_APP_ID, account_id: ids.join(","), fields: fields.join(",") });
+/** ids: {nazwa parametru: [numery]} */
+export async function ask(env, method, ids, fields) {
+    const query = new URLSearchParams({ application_id: env.WG_APP_ID, fields: fields.join(",") });
+    for (const name in ids) query.set(name, ids[name].join(","));
     const answer = await (await fetch(`${API}${method}/?${query}`, { signal: AbortSignal.timeout(6000) })).json();
     if (answer.status !== "ok") throw new Error(answer.error && answer.error.message);
     return answer.data || {};
 }
 
-const info = (env, ids, names) => ask(env, "account/info", ids, ["nickname", "last_battle_time", "statistics.all.battles", ...names.map((v) => "statistics.all." + v)]);
+const info = (env, ids, names) => ask(env, "account/info", { account_id: ids }, ["nickname", "last_battle_time", "statistics.all.battles", ...names.map((v) => "statistics.all." + v)]);
 
 export const today = () => Math.floor(Date.now() / DAY);
 
@@ -93,7 +95,7 @@ export async function rate(env, ids) {
         expected(TABLE, rowWn8),
         expected(TABLE_WNX, rowWnx).catch(() => null), // bez niej WN8 dziala dalej
         info(env, ids, [...Object.values(STATS), ...ASSIST]).catch(() => info(env, ids, Object.values(STATS))), // WN8 nie zalezy od pol asysty
-        ask(env, "account/tanks", ids, ["tank_id", "statistics.battles"]),
+        ask(env, "account/tanks", { account_id: ids }, ["tank_id", "statistics.battles"]),
     ]);
     const [exp, expWnx, accounts, tanks] = all;
     const result = {};

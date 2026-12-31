@@ -17,6 +17,7 @@ const AGE = 365;
 const NIGHT = 20000; // kont na noc, kazde to jeden zapis: razem z ocenami i klanami miesci sie w 100 000 zapisow dziennie
 const FULL = 400e6; // baza w planie darmowym ma najwyzej 500 MB: powyzej tego nie dodajemy nowych graczy
 const BUDGET = 4 * 60e3;
+const where = (name, work) => work.catch((e) => { throw new Error(`${name}: ${e.name === "TimeoutError" ? "timeout" : e.message}`); });
 const SUMS = ["battles", ...Object.values(STATS), ...ASSIST];
 
 /** Stan: [dzien, sumy wedlug SUMS, czolgi jako [numer, bitwy, numer, bitwy, ...] posortowane po numerze]. */
@@ -62,9 +63,9 @@ export async function collect(query, known, players, env, tables, room = true) {
     let saved = 0;
     const failed = await each(parts([...fresh, ...old].slice(0, NIGHT), 50), Date.now() + BUDGET, async (ids) => {
         const [accounts, tanks, stored] = await Promise.all([
-            info(env, ids, [...Object.values(STATS), ...ASSIST]),
-            ask(env, "account/tanks", { account_id: ids }, ["tank_id", "statistics.battles"]),
-            query("SELECT id, states FROM history WHERE id IN (SELECT value FROM json_each(?1))", [JSON.stringify(ids)]),
+            where("konta", info(env, ids, [...Object.values(STATS), ...ASSIST])),
+            where("czolgi", ask(env, "account/tanks", { account_id: ids }, ["tank_id", "statistics.battles"])),
+            where("baza", query("SELECT id, states FROM history WHERE id IN (SELECT value FROM json_each(?1))", [JSON.stringify(ids)])),
         ]);
         const before = new Map(stored.map((r) => [r.id, r.states])), rows = [];
         for (const id of ids) {
@@ -99,7 +100,7 @@ export async function main() {
     write(); // takze gdy dalej cos sie nie uda
     const players = (await all(querier(ratings.uuid), "SELECT id FROM ratings")).map((r) => r.id);
     const size = base.file_size || 0;
-    const r = await collect(query, known, players, { WG_APP_ID: process.env.WG_APP_ID }, await loadTables(), size < FULL);
+    const r = await collect(query, known, players, { WG_APP_ID: process.env.WG_APP_ID, WAIT: 25000 }, await loadTables(), size < FULL);
     write();
     const ready = [...known.values()].filter((v) => v.battles > 0).length;
     say(`Recent: historia ${known.size} graczy, ocene ma juz ${ready}. Zapisanych ${r.saved} (nowych bylo ${r.fresh}, do sprawdzenia ${r.old}), usunietych ${r.gone}, nieudanych porcji ${r.failed}. Baza przed zapisem ${(size / 1e6).toFixed(1)} MB z 500.`);

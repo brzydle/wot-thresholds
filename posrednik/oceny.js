@@ -80,7 +80,7 @@ async function expected(address, row) {
 export async function ask(env, method, ids, fields) {
     const query = new URLSearchParams({ application_id: env.WG_APP_ID, fields: fields.join(",") });
     for (const name in ids) query.set(name, ids[name].join(","));
-    const answer = await (await fetch(`${API}${method}/?${query}`, { signal: AbortSignal.timeout(6000) })).json();
+    const answer = await (await fetch(`${API}${method}/?${query}`, { signal: AbortSignal.timeout(env.WAIT || 6000) })).json();
     if (answer.status !== "ok") throw new Error(answer.error && answer.error.message);
     return answer.data || {};
 }

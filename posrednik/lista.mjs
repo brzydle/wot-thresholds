@@ -5,6 +5,7 @@
 //   uint32 konto, uint16 WN8, uint16 WNX (65535: brak oceny), uint16 bitwy, uint16 dzien oceny. Dni od 1970-01-01.
 // Srednie klanow: "BAK1", uint32 dzien, uint32 liczba klanow, potem posortowane po tagu wpisy po 10 bajtow:
 //   5 bajtow tag (dopelniony zerami), uint8 ilu graczy znamy, uint16 sredni WN8, uint16 sredni WNX (65535: brak). To szacunek z probki, a nie z calego klanu.
+//   Ten krok zna tylko klany, z ktorych mamy dosc ocenionych graczy. Reszte doklada osobny krok: node klany.mjs.
 import fs from "node:fs";
 import { ask, rate, today, SAVE } from "./oceny.js";
 
@@ -227,7 +228,7 @@ export async function list() {
     const r = await refresh(query, rows, env);
     fs.mkdirSync("publiczne", { recursive: true });
     try { // bez srednich klanow oceny graczy maja dzialac dalej, a mody zachowuja ostatni plik
-        const c = await clans(query, rows, env);
+        const c = await clans(query, rows, env, 0); // brakujacych graczy nie dobieramy: srednie pozostalych klanow liczy klany.mjs bez dopisywania ich do bazy
         fs.writeFileSync("publiczne/klany.bin", packClans(c.result, today()));
         say(`Klany: srednia ma ${c.result.length} z ${c.seen}, dobranych graczy ${c.added}, nieudanych porcji ${c.failed}.`);
     } catch (e) {

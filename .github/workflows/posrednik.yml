@@ -14,7 +14,7 @@ concurrency: posrednik
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 32
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: posrednik
@@ -39,6 +39,12 @@ jobs:
         env:
           WG_APP_ID: ${{ secrets.WG_APP_ID }}
         run: node lista.mjs lista
+      - name: Srednie klanow
+        continue-on-error: true # wtedy zostaja klany z poprzedniego kroku
+        timeout-minutes: 12
+        env:
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
+        run: node klany.mjs
       - name: Oceny recent
         continue-on-error: true # zwykle oceny maja dzialac takze bez nich
         timeout-minutes: 6

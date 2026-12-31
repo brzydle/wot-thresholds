@@ -20,6 +20,7 @@ const LEAST = 8; // z mniejszej liczby sredniej nie podajemy
 const AGAIN = 30; // po tylu dniach wolno dobrac do klanu kolejnych graczy
 const EXTRA = 10000; // graczy z klanow na noc, ponad NIGHT: razem miesci sie w 100 000 zapisow
 const CLAN_BUDGET = 6 * 60e3;
+const PACE = 600; // ms na porcje w kazdym z trzech watkow, czyli najwyzej 10 zapytan na sekunde: ten sam klucz sluzy w tym czasie graczom
 
 const say = (text) => {
     console.log(text);
@@ -126,8 +127,13 @@ async function each(all, end, work) {
     const run = async () => {
         while (next < all.length) {
             const part = all[next++];
-            if (Date.now() >= end || failed >= 20) failed++;
-            else await work(part).catch((e) => (failed++, console.log("Klany, porcja pominieta:", e.name === "TimeoutError" ? "timeout" : e.message)));
+            if (Date.now() >= end || failed >= 20) {
+                failed++;
+                continue;
+            }
+            const pause = new Promise((done) => setTimeout(done, PACE));
+            await work(part).catch((e) => (failed++, console.log("Klany, porcja pominieta:", e.name === "TimeoutError" ? "timeout" : e.message)));
+            await pause;
         }
     };
     await Promise.all([run(), run(), run()]);

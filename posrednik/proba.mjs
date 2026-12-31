@@ -1,11 +1,12 @@
-const B = "https://api.worldoftanks.eu/wot/";
-const get = async (m, p) => { const t = Date.now(); const q = new URLSearchParams({ application_id: process.env.WG_APP_ID, ...p }); const a = await (await fetch(`${B}${m}/?${q}`, { signal: AbortSignal.timeout(20000) })).json(); return { ms: Date.now() - t, meta: a.meta, error: a.error && { m: a.error.message, f: a.error.field }, data: a.data }; };
-const F = "clan_id,tag,members_count,created_at";
-for (const p of [{}, { order_by: "-members_count" }, { order_by: "members_count" }, { page_no: 200 }, { page_no: 1000 }, { page_no: 3000 }, { search: "DEILI" }]) {
-  const r = await get("clans/list", { limit: 100, fields: F, ...p });
-  console.log(JSON.stringify(p), r.ms, JSON.stringify(r.meta), JSON.stringify(r.error), r.data && r.data.length, r.data && JSON.stringify(r.data.slice(0, 3)), r.data && r.data.filter((c) => c.members_count >= 15).length);
-}
-for (const n of [5, 50, 300, 700, 1200]) { const r = await get("clans/list", { limit: 100, fields: F, page_no: n }); console.log(n, r.ms, r.data?.length, [8, 15, 30, 60].map((k) => r.data?.filter((c) => c.members_count >= k).length).join("/")); }
-const g = await get("globalmap/info", {}).catch((e) => e.message); console.log(JSON.stringify(g).slice(0, 200));
-const t = await get("clanratings/types", {}); console.log(JSON.stringify(t).slice(0, 700));
-const d = await get("clanratings/top", { rank_field: "efficiency", limit: 1000 }); console.log("top", d.ms, JSON.stringify(d.meta), JSON.stringify(d.error), d.data?.length, JSON.stringify(d.data?.[0])?.slice(0, 900));
+import { DatabaseSync } from "node:sqlite";
+import { fill, directory, pacer } from "./klany.mjs";
+import { loadTables } from "./oceny.js";
+const db = new DatabaseSync(":memory:");
+const query = async (sql, p = []) => db.prepare(sql).all(...p);
+const t = Date.now();
+const r = await fill(query, { WG_APP_ID: process.env.WG_APP_ID, WAIT: 20000 }, await loadTables(), [], { budget: 240e3 });
+console.log("czas", Date.now() - t, "katalog", r.directory.length, "sprawdzone", r.checked, "ze srednia", r.rows.length, "do zrobienia", r.due, [...r.errors]);
+const w = r.directory, sum = w.reduce((a, c) => a + c.weight, 0);
+for (const n of [100, 1000, 2000, 5000, 8000, 12000, 20000, 30000]) console.log(n, w[n]?.weight, (w.slice(0, n).reduce((a, c) => a + c.weight, 0) / sum).toFixed(3));
+for (const tag of "CSATA 1821 M-PH -TNP- PIND R_D_C DEILI PZKAM OTVMA UEC NERON".split(" ")) { const i = w.findIndex((c) => c.tag === tag); console.log(tag, i, w[i]?.weight, JSON.stringify(r.rows.find((c) => c.tag === tag))); }
+const got = db.prepare("SELECT id, known, wnx FROM means").all(); console.log("probka<8:", got.filter((g) => g.known < 8).length, "z", got.length);

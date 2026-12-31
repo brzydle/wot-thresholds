@@ -7,12 +7,14 @@ permissions:
 jobs:
   proba:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     defaults: { run: { working-directory: posrednik } }
     env:
       WG_APP_ID: ${{ secrets.WG_APP_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node proba.mjs
+      - run: node klany.mjs 25

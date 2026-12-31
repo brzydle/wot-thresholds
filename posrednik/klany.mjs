@@ -4,17 +4,18 @@
 // Wynik: publiczne/klany.bin, uklad opisuje lista.mjs.
 import fs from "node:fs";
 import { ASSIST, STATS, account, info, loadTables, today, ask, wn8, wnx } from "./oceny.js";
-import { database, packClans, parts, querier, say } from "./lista.mjs";
+import { PAGE, database, packClans, parts, querier, say } from "./lista.mjs";
 
 const SMALL = 10; // mniejszych klanow nie szukamy
 const LEAST = 8; // tak jak w lista.mjs i w opisie w modzie
 const SAMPLE = 15;
-const TRIED = 50; // tylu losowych czlonkow sprawdzamy, zeby znalezc SAMPLE aktywnych
+const TRIED = 30; // tylu losowych czlonkow sprawdzamy najpierw, a gdy aktywnych jest za malo, takze pozostalych
+const MOST = 20000; // klanow z katalogu: graja w nich ok. 85% bitew wszystkich klanow (31.12.2026)
 const IDLE = 60;
 const AGAIN = 30; // po tylu dniach srednia liczymy od nowa
 const GONE = 60;
 const PACE = 125; // ms miedzy zapytaniami, czyli 8 na sekunde: ten sam klucz sluzy w tym czasie graczom
-const BUDGET = 9 * 60e3;
+const MINUTES = 9; // node klany.mjs 25: jednorazowo dluzej
 const PAGES = 700;
 const GROUP = 25; // klanow w porcji
 
@@ -77,14 +78,18 @@ export async function measure(env, get, clans, [exp, expWnx]) {
     const day = today(), names = [...Object.values(STATS), ...ASSIST];
     const members = await get(() => ask(env, "clans/info", { clan_id: clans.map((c) => c.id) }, ["tag", "is_clan_disbanded", "members.account_id"]));
     if (!members) return [];
-    const chosen = new Map(clans.map((c) => [c.id, shuffled(Object.values(members[c.id]?.members || {}).map((m) => m.account_id)).slice(0, TRIED)]));
+    const chosen = new Map(clans.map((c) => [c.id, shuffled(Object.values(members[c.id]?.members || {}).map((m) => m.account_id))]));
     const collect = async (ids, work) => {
         const answers = await Promise.all(parts(ids, 100).map((part) => get(() => work(part))));
         return answers.includes(null) ? null : Object.assign({}, ...answers);
     };
-    const accounts = await collect([...chosen.values()].flat(), (part) => info(env, part, names));
+    const look = (all) => collect(all.flat(), (part) => info(env, part, names));
+    const accounts = await look([...chosen.values()].map((all) => all.slice(0, TRIED)));
     if (!accounts) return [];
     const isActive = (id) => accounts[id]?.statistics?.all?.battles >= 100 && day - accounts[id].last_battle_time / 86400 <= IDLE;
+    const more = await look([...chosen.values()].filter((all) => all.length > TRIED && all.filter(isActive).length < LEAST).map((all) => all.slice(TRIED)));
+    if (!more) return [];
+    Object.assign(accounts, more);
     for (const [id, all] of chosen) {
         const active = all.filter(isActive);
         chosen.set(id, active.length < LEAST ? [] : active.slice(0, SAMPLE));
@@ -98,15 +103,20 @@ export async function measure(env, get, clans, [exp, expWnx]) {
 }
 
 /** met: numery klanow spotkanych w bitwach, one maja pierwszenstwo. */
-export async function fill(query, env, tables, met, { pace = PACE, budget = BUDGET } = {}) {
+export async function fill(query, env, tables, met, { pace = PACE, budget = MINUTES * 60e3 } = {}) {
     const day = today(), end = Date.now() + budget, errors = new Map(), get = patient(pacer(pace), errors);
     await query("CREATE TABLE IF NOT EXISTS means (id INTEGER PRIMARY KEY, tag TEXT NOT NULL, known INTEGER NOT NULL, wn8 INTEGER, wnx INTEGER, day INTEGER NOT NULL)");
     await query("DELETE FROM means WHERE day < ?1", [day - GONE]);
-    const known = new Map((await query("SELECT id, tag, known, wn8, wnx, day FROM means")).map((r) => [r.id, r]));
+    const known = new Map();
+    for (let last = 0, page; ; last = page.at(-1).id) {
+        page = await query("SELECT id, tag, known, wn8, wnx, day FROM means WHERE id > ?1 ORDER BY id LIMIT ?2", [last, PAGE]);
+        for (const r of page) known.set(r.id, r);
+        if (page.length < PAGE) break;
+    }
     const all = await directory(env, get, end), listed = new Set(all.map((c) => c.id));
     const isDue = (c) => !known.has(c.id) || day - known.get(c.id).day >= AGAIN;
     const first = new Set(met), rest = met.filter((id) => !listed.has(id)).map((id) => ({ id, tag: "", weight: 0 }));
-    const due = [...all.filter((c) => first.has(c.id)), ...rest, ...all.filter((c) => !first.has(c.id) && c.weight > 0)].filter(isDue);
+    const due = [...all.filter((c) => first.has(c.id)), ...rest, ...all.slice(0, MOST).filter((c) => !first.has(c.id) && c.weight > 0)].filter(isDue);
     let checked = 0;
     await pool(parts(due, GROUP), 4, end, async (part) => {
         const rows = (await measure(env, get, part, tables)).filter((r) => r[1]);
@@ -127,9 +137,10 @@ export function unpackClans(raw) {
 export async function main() {
     const query = querier((await database("battle-assistant")).uuid), path = "publiczne/klany.bin";
     const met = (await query("SELECT id FROM clans")).map((r) => r.id);
-    const r = await fill(query, { WG_APP_ID: process.env.WG_APP_ID, WAIT: 20000 }, await loadTables(), met);
+    const r = await fill(query, { WG_APP_ID: process.env.WG_APP_ID, WAIT: 20000 }, await loadTables(), met, { budget: (+process.argv[2] || MINUTES) * 60e3 });
     const old = fs.existsSync(path) ? unpackClans(fs.readFileSync(path)) : [];
     const file = packClans([...old, ...r.rows], today()); // przy tym samym tagu wygrywa ostatni
+    fs.mkdirSync("publiczne", { recursive: true });
     fs.writeFileSync(path, file);
     say(`Klany: na liscie ${(file.length - 12) / 10}, wczesniej ${old.length}. Katalog ${r.directory.length}, sprawdzonych teraz ${r.checked} z ${r.due}. Bledy: ${[...r.errors].map(([k, v]) => `${k} ${v}`).join(", ") || "brak"}.`);
 }

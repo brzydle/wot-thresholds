@@ -2,7 +2,9 @@
 // GET /ratings?v=2&ids=1,2 -> {"1": [wn8, wnx, bitwy, dzien oceny]}, ocena moze byc null. Brak konta w odpowiedzi: zapytaj jeszcze raz.
 // Bez v=2 (mod do 0.2.5): {"1": [wn8, bitwy, nick]}, nick jest pusty, gdy ocena pochodzi z bazy.
 // Kolejnosc: pamiec procesu, baza D1, na koncu Wargaming. Baza jest dodatkiem: bez niej wszystko dziala, tylko czesciej pyta Wargaming.
-// Klucz Wargaming jest tylko w sekrecie WG_APP_ID. W bazie sa numer konta, oceny, liczba bitew i dzien, bez nickow.
+// Klucz Wargaming jest tylko w sekrecie WG_APP_ID. W bazie sa numer konta, oceny, liczba bitew i dzien, bez nickow, oraz krotkie zgloszenia plutonow (nizej).
+// GET /squad?k=<40 znakow hex>&n=3&i=0 -> {"all": true}: czy caly pluton ma moda, ktory umie rysowac po minimapie.
+// k to skrot numerow kont plutonu, liczony w modzie (team.py), i to miejsce gracza na tej liscie. Kont ani nickow nie dostajemy, a zgloszenie znika po 5 minutach.
 // Gotowa lista /oceny.bin (lista.mjs) to plik statyczny: jej pobranie nie uruchamia tego programu i nie liczy sie do limitu.
 import { DAYS, SAVE, rate, today } from "./oceny.js";
 
@@ -33,12 +35,30 @@ async function remember(env, rows) {
     }
 }
 
+const STAY = 300; // s: wszyscy w plutonie zglaszaja sie w tej samej chwili, przy zmianie skladu
+
+async function squad(env, url) {
+    const key = url.searchParams.get("k") || "", size = Number(url.searchParams.get("n")), place = Number(url.searchParams.get("i") || NaN);
+    if (!/^[0-9a-f]{40}$/.test(key) || ![2, 3].includes(size) || !Number.isInteger(place) || place < 0 || place >= size) return reply({ error: "bad squad" }, 400);
+    try {
+        const now = Math.floor(Date.now() / 1000);
+        await env.DB.prepare("DELETE FROM squads WHERE time < ?").bind(now - STAY).run();
+        await env.DB.prepare("INSERT OR REPLACE INTO squads (key, place, time) VALUES (?, ?, ?)").bind(key, place, now).run();
+        const [{ n }] = (await env.DB.prepare("SELECT count(*) AS n FROM squads WHERE key = ? AND place < ?").bind(key, size).all()).results;
+        return reply({ all: n === size });
+    } catch (e) {
+        console.log("Baza, pluton:", e.message);
+        return reply({ error: "service unavailable" }, 503); // mod nie wysyla wtedy nic na czat
+    }
+}
+
 export default {
     async fetch(request, env, context) {
         const url = new URL(request.url);
-        if (request.method !== "GET" || url.pathname !== "/ratings") return reply({ error: "not found" }, 404);
+        if (request.method !== "GET" || !["/ratings", "/squad"].includes(url.pathname)) return reply({ error: "not found" }, 404);
         // 503, a nie 429: 429 daje samo Cloudflare po wyczerpaniu limitu dziennego i mod robi wtedy dluga przerwe
         if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get("cf-connecting-ip") || "" })).success) return reply({ error: "too many requests" }, 503);
+        if (url.pathname === "/squad") return squad(env, url);
         const text = url.searchParams.get("ids") || "";
         if (!text) return reply({}); // przycisk "Sprawdz" w modzie
         if (!/^\d{9}(,\d{9})*$/.test(text)) return reply({ error: "bad ids" }, 400);

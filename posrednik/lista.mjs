@@ -64,6 +64,8 @@ export async function base() {
     }
     await api(`/${id}/query`, { sql: "CREATE TABLE IF NOT EXISTS ratings (id INTEGER PRIMARY KEY, wn8 INTEGER, wnx INTEGER, battles INTEGER NOT NULL, day INTEGER NOT NULL)" });
     await api(`/${id}/query`, { sql: "CREATE TABLE IF NOT EXISTS clans (id INTEGER PRIMARY KEY, day INTEGER NOT NULL)" }); // klany spotkane w bitwach i dzien, w ktorym dobierano ich graczy (0: jeszcze nie)
+    await api(`/${id}/query`, { sql: "CREATE TABLE IF NOT EXISTS squads (key TEXT NOT NULL, place INTEGER NOT NULL, time INTEGER NOT NULL, PRIMARY KEY (key, place)) WITHOUT ROWID" }); // kto w plutonie ma moda, na 5 minut (worker.js)
+    await api(`/${id}/query`, { sql: "DELETE FROM squads WHERE time < unixepoch() - 300" });
     const text = fs.readFileSync("wrangler.toml", "utf8");
     if (!text.includes("[[d1_databases]]")) fs.appendFileSync("wrangler.toml", `\n[[d1_databases]]\nbinding = "DB"\ndatabase_name = "${NAME}"\ndatabase_id = "${id}"\n`);
     say("Baza D1 gotowa.");

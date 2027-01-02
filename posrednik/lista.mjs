@@ -95,8 +95,10 @@ export function pack(rows, day, magic = "BAO1") {
 /** Ocenia konta i zapisuje je w bazie i w rows. Kto dawno nie gral, wypada. */
 async function store(query, rows, env, ids) {
     const day = today(), fresh = await rate(env, ids.map(String)), saved = [], lost = [];
+    if (ids.length >= 10 && ids.every((id) => !fresh[id])) throw new Error("Wargaming nie zna zadnego konta z porcji"); // raczej awaria niz skasowane konta
     for (const id of ids) {
         const r = fresh[id];
+        if (r === undefined) continue;
         if (!r || day - r[5] / 86400 > IDLE) lost.push(id);
         else saved.push([id, ...r.slice(0, 4)]);
     }

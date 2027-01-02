@@ -92,7 +92,7 @@ export const loadTables = () => Promise.all([expected(TABLE, rowWn8), expected(T
 
 export const today = () => Math.floor(Date.now() / DAY);
 
-/** {id: [wn8, wnx, bitwy, dzien, nick, czas ostatniej bitwy]}, sam null dla konta, ktorego nie ma. */
+/** {id: [wn8, wnx, bitwy, dzien, nick, czas ostatniej bitwy]}, null dla konta skasowanego albo nieistniejacego. Konta pominietego w odpowiedzi nie ma wcale. */
 export async function rate(env, ids) {
     const all = await Promise.all([
         expected(TABLE, rowWn8),
@@ -103,6 +103,7 @@ export async function rate(env, ids) {
     const [exp, expWnx, accounts, tanks] = all;
     const result = {};
     for (const id of ids) {
+        if (!(id in accounts)) continue;
         const one = accounts[id], stats = one && one.statistics && one.statistics.all;
         const rated = (table, formula) => (stats && stats.battles ? account(stats, tanks[id] || [], table, formula) : null);
         const whole = expWnx && (!stats || ASSIST[0] in stats);

@@ -80,7 +80,8 @@ export default {
             try {
                 const fresh = await rate(env, asked);
                 for (const id of asked) keep(id, fresh[id] ? fresh[id].slice(0, 5) : [null, null, 0, now, ""]);
-                const saved = remember(env, asked.map((id) => [+id, ...result[id].slice(0, 4)]));
+                // skasowane konto zostaje tylko w pamieci procesu, zeby nie wracalo do bazy
+                const saved = remember(env, asked.filter((id) => fresh[id]).map((id) => [+id, ...result[id].slice(0, 4)]));
                 if (context) context.waitUntil(saved);
                 else await saved;
             } catch (e) {

@@ -35,6 +35,12 @@ jobs:
           done
       - name: Baza ocen
         run: node lista.mjs baza
+      - name: Sprzatanie skasowanych kont
+        continue-on-error: true # bez niego lista i oceny maja powstac dalej
+        timeout-minutes: 6
+        env:
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
+        run: node sprzatanie.mjs
       - name: Lista ocen
         env:
           WG_APP_ID: ${{ secrets.WG_APP_ID }}

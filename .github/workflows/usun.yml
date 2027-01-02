@@ -1,0 +1,31 @@
+name: Usuniecie kont
+# Kasuje z baz konta z listy od Wargaming. Lista jest zaszyfrowana, opis w narzedzia/usun.mjs.
+on:
+  workflow_dispatch:
+    inputs:
+      polecenie:
+        type: choice
+        options: [klucz, licz, kasuj]
+        required: true
+      lista:
+        description: "Zaszyfrowana lista (szyfruj.mjs), przy poleceniu klucz pusta"
+        type: string
+permissions:
+  contents: read
+concurrency: posrednik
+jobs:
+  usun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node narzedzia/usun.mjs "$POLECENIE"
+        env:
+          POLECENIE: ${{ inputs.polecenie }}
+          LISTA: ${{ inputs.lista }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WG_APP_ID: ${{ secrets.WG_APP_ID }}
